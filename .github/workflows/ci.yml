@@ -56,7 +56,7 @@ jobs:
         # warning instead of a fatal error.
         lcov --capture --directory build --exclude '/usr/*' \
           --ignore-errors inconsistent --output-file coverage.info
-        lcov --list coverage.info
+        lcov --list coverage.info --ignore-errors inconsistent
         
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v3
