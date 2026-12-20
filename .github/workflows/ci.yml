@@ -50,8 +50,9 @@ jobs:
       
     - name: Generate coverage report
       run: |
-        lcov --capture --directory build --output-file coverage.info
-        lcov --remove coverage.info '/usr/*' --output-file coverage.info
+        # Exclude system headers at capture: lcov 2.4 + gcov 15 (ubuntu-26.04) flags
+        # libstdc++ internals as inconsistent, which is fatal before any --remove runs.
+        lcov --capture --directory build --exclude '/usr/*' --output-file coverage.info
         lcov --list coverage.info
         
     - name: Upload coverage to Codecov
