@@ -50,9 +50,13 @@ jobs:
       
     - name: Generate coverage report
       run: |
-        lcov --capture --directory build --output-file coverage.info
-        lcov --remove coverage.info '/usr/*' --output-file coverage.info
-        lcov --list coverage.info
+        # lcov 2.4 + gcov 15 (ubuntu-26.04) report a never-called lambda defined on an
+        # executed line as "function not hit but line is" (libstdc++ regex internals,
+        # test callbacks). Exclude system headers at capture and keep that check as a
+        # warning instead of a fatal error.
+        lcov --capture --directory build --exclude '/usr/*' \
+          --ignore-errors inconsistent --output-file coverage.info
+        lcov --list coverage.info --ignore-errors inconsistent
         
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v3
