@@ -77,8 +77,9 @@ public:
     [[nodiscard]] bool empty() const;
     [[nodiscard]] Statistics get_statistics() const;
     
-    // Import/Export. Imports return false on open/read/parse/validation failure;
-    // input validation completes before any tracks are added. Duplicates are ignored.
+    // Import/Export. A failed import leaves the entire library unchanged.
+    // Accepted rows become visible together, in file order; duplicate
+    // (title, artist) pairs keep the first entry, including existing tracks.
     bool import_from_csv(const std::string& filename);
     bool export_to_csv(const std::string& filename) const;
     bool import_from_json(const std::string& filename);
@@ -104,6 +105,7 @@ private:
     std::unique_ptr<SearchEngine> search_engine_;
     
     // Helper methods
+    void append_import(std::vector<Track> imported);
     void replace_tracks(std::vector<std::shared_ptr<Track>> tracks);
     [[nodiscard]] std::vector<TrackPtr> get_tracks_by_indexes(const std::vector<size_t>& indexes) const;
 };

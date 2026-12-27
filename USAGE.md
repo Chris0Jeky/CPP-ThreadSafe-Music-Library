@@ -86,6 +86,11 @@ Bohemian Rhapsody,Queen,354,A Night at the Opera,Rock,1975,1543,5.0
 ```
 
 ### JSON Format
+
+A track must have a string title and artist and an integer duration. Optional
+fields (album, genre, year, play_count, rating) may be omitted or set to JSON
+`null`; both use the same defaults. Other wrong field types are still invalid.
+
 ```json
 [
   {

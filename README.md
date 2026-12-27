@@ -186,11 +186,16 @@ and 10,000 physical lines; `ImportOptions` exposes these limits. JSON nesting is
 capped at 64 levels. JSON export throws on invalid UTF-8 metadata.
 
 `MusicLibrary::import_from_csv` and `import_from_json` keep their `bool` API:
-they return `false` for open/read/parse/validation failures and add no tracks
-from invalid input. An empty CSV file or header-only CSV, and a JSON `[]`, are
-valid empty imports. A zero-byte JSON file is invalid. Successful imports ignore
-duplicates already in the library. These guarantees cover input validation;
-they do not provide rollback after an allocation failure while adding tracks.
+they return `false` on any failure, including running out of memory, and then
+leave the library unchanged. Accepted tracks become visible together, in file
+order. An empty CSV file or header-only CSV, and a JSON `[]`, are valid empty
+imports. A zero-byte JSON file is invalid. Duplicates of tracks already in the
+library, or earlier in the same file, are ignored.
+
+`FileIO::validate_csv_format` and `detect_file_format` follow the strict rules:
+the first record must be a `title,artist,duration` header or a valid track. A
+file that `import_csv` accepts only by skipping its first record, such as one
+with its own column titles, is not detected as CSV.
 
 ## API Documentation
 

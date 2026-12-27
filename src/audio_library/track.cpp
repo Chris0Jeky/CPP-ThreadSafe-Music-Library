@@ -237,18 +237,22 @@ std::optional<Track> Track::from_json(const std::string& json) {
             if (used != text.size()) throw std::runtime_error("Expected an integer");
             return result;
         };
+        const auto present = [&fields](const std::string& key) {
+            const auto it = fields.find(key);
+            return it != fields.end() && it->second.kind != Kind::Null;
+        };
         Track track(get("title", Kind::String), get("artist", Kind::String), integer("duration"));
-        if (fields.count("album")) track.set_album(get("album", Kind::String));
-        if (fields.count("genre")) track.set_genre(get("genre", Kind::String));
-        if (fields.count("year")) track.set_year(integer("year"));
-        if (fields.count("play_count")) {
+        if (present("album")) track.set_album(get("album", Kind::String));
+        if (present("genre")) track.set_genre(get("genre", Kind::String));
+        if (present("year")) track.set_year(integer("year"));
+        if (present("play_count")) {
             const auto& text = get("play_count", Kind::Number);
             size_t used = 0;
             if (text.front() == '-') return std::nullopt;
             track.play_count_ = std::stoull(text, &used);
             if (used != text.size()) return std::nullopt;
         }
-        if (fields.count("rating")) {
+        if (present("rating")) {
             const auto& text = get("rating", Kind::Number);
             size_t used = 0;
             const auto rating = std::stod(text, &used);

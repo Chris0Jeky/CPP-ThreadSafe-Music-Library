@@ -89,13 +89,13 @@ public:
                                const std::string& playlist_name = "");
     
     // Utility methods
+    // Probes one bounded logical CSV record; this does not validate the entire file.
     static bool validate_csv_format(const std::filesystem::path& path);
     static bool validate_json_format(const std::filesystem::path& path);
     static std::optional<std::string> detect_file_format(const std::filesystem::path& path);
     
 private:
     // Helper methods
-    static std::vector<std::string> split_csv_line(const std::string& line);
     static std::string escape_csv_field(const std::string& field);
     static bool validate_track_data(const Track& track);
 };
