@@ -1,6 +1,8 @@
 #include "../include/catch.hpp"
 #include "audio_library/music_library.h"
 #include <future>
+#include <filesystem>
+#include <fstream>
 #include <thread>
 #include <type_traits>
 #include <atomic>
@@ -189,4 +191,40 @@ TEST_CASE("Library callbacks can reenter and retain their snapshot", "[music_lib
                 && results[0]->artist() == "Artist" && results[1]->artist() == "Artist";
         }));
     }
+}
+
+TEST_CASE("Concurrent imports commit in complete batches and retain other writers", "[music_library][thread][import]") {
+    struct Fixture {
+        std::string path;
+        ~Fixture() { std::error_code ec; std::filesystem::remove(path, ec); }
+    } first{"atomic-batch-left.csv"}, second{"atomic-batch-right.csv"};
+    std::ofstream(first.path) << "L1,A,100\nshared,A,101\nL2,A,102\n";
+    std::ofstream(second.path) << "R1,B,200\nshared,A,201\nR2,B,202\n";
+    MusicLibrary library;
+    REQUIRE(library.add_track(Track("seed", "seed", 100)));
+    const auto original = library.get_all_tracks().front();
+    std::promise<void> start;
+    const auto go = start.get_future().share();
+    const auto launch = [&](const std::string& filename) {
+        return std::async(std::launch::async, [&, filename] {
+            go.wait();
+            return library.import_from_csv(filename);
+        });
+    };
+    auto left = launch(first.path);
+    auto right = launch(second.path);
+    start.set_value();
+    REQUIRE(left.get());
+    REQUIRE(right.get());
+    const auto rows = library.get_all_tracks();
+    REQUIRE(rows.size() == 6);
+    REQUIRE(rows.front() == original);
+    std::vector<std::string> order;
+    for (const auto& row : rows) order.push_back(row->title());
+    const bool left_first = order[1] == "L1";
+    const auto expected = left_first ? std::vector<std::string>{"seed","L1","shared","L2","R1","R2"}
+                                     : std::vector<std::string>{"seed","R1","shared","R2","L1","L2"};
+    REQUIRE(order == expected);
+    REQUIRE(library.find_by_title("shared").size() == 1);
+    REQUIRE(library.find_by_title("shared").front()->duration_seconds() == (left_first ? 101 : 201));
 }
