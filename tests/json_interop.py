@@ -18,6 +18,20 @@ try:
         subprocess.run([sys.argv[1], str(source), str(destination)], check=True)
         actual = json.loads(destination.read_text(encoding="utf-8"))
         assert actual == tracks, (actual, tracks)
+    # All combinations of nullable metadata normalize to omission. Use Python's
+    # encoder for the inputs and its parser to check the C++ output independently.
+    optional = {"album": "collection", "genre": "tag", "year": 2001, "play_count": 3, "rating": 3.5}
+    rows = []
+    for mask in range(1 << len(optional)):
+        row = {"title": f"fixture{mask}", "artist": "synthetic", "duration": 123}
+        row.update({key: value if mask & (1 << i) else None
+                    for i, (key, value) in enumerate(optional.items())})
+        rows.append(row)
+    source.write_text(json.dumps(rows), encoding="utf-8")
+    subprocess.run([sys.argv[1], str(source), str(destination)], check=True)
+    actual = json.loads(destination.read_text(encoding="utf-8"))
+    expected = [{key: value for key, value in row.items() if value is not None} for row in rows]
+    assert actual == expected, (actual, expected)
 finally:
     source.unlink(missing_ok=True)
     destination.unlink(missing_ok=True)
