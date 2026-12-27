@@ -228,3 +228,32 @@ TEST_CASE("Concurrent imports commit in complete batches and retain other writer
     REQUIRE(library.find_by_title("shared").size() == 1);
     REQUIRE(library.find_by_title("shared").front()->duration_seconds() == (left_first ? 101 : 201));
 }
+
+TEST_CASE("Readers never see part of an import", "[music_library][thread][import]") {
+    struct Fixture {
+        std::string path;
+        ~Fixture() { std::error_code ec; std::filesystem::remove(path, ec); }
+    } fixture{"atomic-visibility.csv"};
+    constexpr size_t rows = 400;
+    {
+        std::ofstream out(fixture.path);
+        for (size_t i = 0; i < rows; ++i) out << "Song " << i << ",Artist,100\n";
+    }
+    MusicLibrary library;
+    std::atomic<bool> done{false}, partial{false};
+    std::promise<void> reading;
+    auto reader = std::async(std::launch::async, [&] {
+        reading.set_value();
+        while (!done) {
+            const auto size = library.size();
+            if (size != 0 && size != rows) partial = true;
+        }
+    });
+    reading.get_future().wait();
+    const bool imported = library.import_from_csv(fixture.path);
+    done = true;
+    reader.get();
+    REQUIRE(imported);
+    REQUIRE(library.size() == rows);
+    REQUIRE_FALSE(partial);
+}
