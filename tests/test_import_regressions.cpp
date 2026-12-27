@@ -343,3 +343,36 @@ TEST_CASE("Imports reject a directory path", "[regression][file_io]") {
     REQUIRE_THROWS(FileIO::import_csv("."));
     REQUIRE_THROWS(FileIO::import_json("."));
 }
+
+TEST_CASE("JSON null means absent only for optional metadata", "[regression][json][null]") {
+    const std::string required = R"("title":"synthetic","artist":"fixture","duration":101)";
+    const auto key = GENERATE(std::string("album"), std::string("genre"), std::string("year"),
+                              std::string("play_count"), std::string("rating"));
+    const auto plain = Track::from_json("{" + required + "}");
+    REQUIRE(plain);
+    const auto with_null = Track::from_json("{" + required + ",\"" + key + "\":null}");
+    REQUIRE(with_null);
+    REQUIRE(with_null->to_json() == plain->to_json());
+    for (const auto* wrong : {"true", "false", "{}", "[]"}) {
+        REQUIRE_FALSE(Track::from_json("{" + required + ",\"" + key + "\":" + wrong + "}"));
+    }
+    REQUIRE_FALSE(Track::from_json("{" + required + ",\"" + key + "\":null,\"" + key + "\":null}"));
+}
+
+TEST_CASE("Strict imports accept nullable metadata without accepting null required fields", "[regression][json][null]") {
+    ImportFixture fixture;
+    FileIO::ImportOptions options;
+    options.skip_invalid_lines = false;
+    const std::string good = R"({"title":"row","artist":"fixture","duration":102,"album":null,"year":null,"rating":4.25})";
+    fixture.write("[" + good + "]");
+    const auto rows = FileIO::import_json(fixture.path, options);
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows[0].album().empty());
+    REQUIRE(rows[0].year() == 0);
+    REQUIRE(rows[0].rating() == Approx(4.25));
+    const auto invalid = GENERATE(std::string(R"({"title":null,"artist":"x","duration":102})"),
+                                  std::string(R"({"title":"x","artist":null,"duration":102})"),
+                                  std::string(R"({"title":"x","artist":"y","duration":null})"));
+    fixture.write("[" + good + "," + invalid + "]");
+    REQUIRE_THROWS_AS(FileIO::import_json(fixture.path, options), std::runtime_error);
+}

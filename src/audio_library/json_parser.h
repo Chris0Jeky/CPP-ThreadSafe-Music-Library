@@ -39,7 +39,7 @@ inline bool valid_utf8(std::string_view text) {
 class JsonReader {
 public:
     struct Field {
-        enum class Kind { String, Number, Other } kind = Kind::Other;
+        enum class Kind { String, Number, Null, Other } kind = Kind::Other;
         std::string text;
     };
     using Fields = std::unordered_map<std::string, Field>;
@@ -62,6 +62,8 @@ public:
                 field.kind = Field::Kind::Number;
                 field.text = number();
             } else {
+                // value() still validates the complete literal or nested value.
+                if (peek() == 'n') field.kind = Field::Kind::Null;
                 value(1);
             }
             if (!fields.emplace(key, std::move(field)).second) fail();
