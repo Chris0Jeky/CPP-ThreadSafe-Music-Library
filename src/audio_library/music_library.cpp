@@ -3,6 +3,8 @@
 #include "audio_library/file_io.h"
 #include <algorithm>
 #include <numeric>
+#include <set>
+#include <string_view>
 #include <fstream>
 
 namespace audio_library {
@@ -371,16 +373,37 @@ MusicLibrary::Statistics MusicLibrary::get_statistics() const {
     return stats;
 }
 
+// Merge against the current library while holding one write lock. All new
+// tracks and every index are private until the noexcept replace_tracks commit.
+void MusicLibrary::append_import(std::vector<Track> imported) {
+    if (imported.empty()) return;
+    std::unique_lock lock(mutex_);
+    std::vector<std::shared_ptr<Track>> additions;
+    // Non-owning keys refer to immutable tracks held by additions, never to
+    // the input objects whose strings we are about to move.
+    using Key = std::pair<std::string_view, std::string_view>;
+    std::set<Key> batch_keys;
+    for (auto& track : imported) {
+        const auto range = title_index_.equal_range(track.title());
+        const auto existing = std::find_if(range.first, range.second, [&](const auto& entry) {
+            return tracks_[entry.second]->artist() == track.artist();
+        });
+        if (existing != range.second || batch_keys.count({track.title(), track.artist()})) continue;
+        auto stored = std::make_shared<Track>(std::move(track));
+        additions.push_back(stored);
+        batch_keys.emplace(stored->title(), stored->artist());
+    }
+    if (additions.empty()) return;
+    auto staged = tracks_;
+    staged.insert(staged.end(), additions.begin(), additions.end());
+    replace_tracks(std::move(staged));
+}
+
 bool MusicLibrary::import_from_csv(const std::string& filename) {
     try {
         FileIO::ImportOptions options;
         options.skip_invalid_lines = false;
-        auto tracks = FileIO::import_csv(filename, options);
-        
-        for (auto& track : tracks) {
-            add_track(std::move(track));
-        }
-        
+        append_import(FileIO::import_csv(filename, options));
         return true;
     } catch (const std::exception&) {
         return false;
@@ -396,12 +419,7 @@ bool MusicLibrary::import_from_json(const std::string& filename) {
     try {
         FileIO::ImportOptions options;
         options.skip_invalid_lines = false;
-        auto tracks = FileIO::import_json(filename, options);
-        
-        for (auto& track : tracks) {
-            add_track(std::move(track));
-        }
-        
+        append_import(FileIO::import_json(filename, options));
         return true;
     } catch (const std::exception&) {
         return false;

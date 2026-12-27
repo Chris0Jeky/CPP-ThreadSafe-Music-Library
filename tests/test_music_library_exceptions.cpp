@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <new>
 #include <stdexcept>
@@ -196,6 +198,57 @@ void exercise(Mutation mutation, const char* name, bool initially_empty = false)
     }
     throw std::runtime_error("allocation sweep did not reach a successful mutation");
 }
+// Importing two fresh rows must never expose a prefix, including when later
+// index construction fails. Duplicate identities retain the first metadata.
+void exercise_import(bool json) {
+    struct Fixture {
+        std::string path;
+        ~Fixture() { std::error_code ec; std::filesystem::remove(path, ec); }
+    } fixture{json ? "atomic-import-regression.json" : "atomic-import-regression.csv"};
+    {
+        std::ofstream out(fixture.path);
+        if (json) {
+            out << R"([{"title":"seed","artist":"artist","duration":999},)"
+                << R"({"title":"one","artist":"maker","duration":101},)"
+                << R"({"title":"one","artist":"maker","duration":999},)"
+                << R"({"title":"two","artist":"maker","duration":102}])";
+        } else {
+            out << "seed,artist,999\none,maker,101\none,maker,999\ntwo,maker,102\n";
+        }
+        out.close();
+        require(out.good(), "could not write import test fixture");
+    }
+    for (std::ptrdiff_t site = 0; site < 10000; ++site) {
+        MusicLibrary library;
+        library.add_track(Track("seed", "artist", 100));
+        const auto before = library.get_all_tracks();
+        bool ok, injected;
+        {
+            FailAllocation failure(site);
+            ok = json ? library.import_from_json(fixture.path) : library.import_from_csv(fixture.path);
+            injected = allocations_before_failure == -1;
+        }
+        if (!ok) {
+            require(injected, "import rejected fixture without an allocation failure");
+            require(library.get_all_tracks() == before, "failed import committed a prefix");
+            require(library.search("maker").empty(), "failed import indexed a prefix");
+            require(library.find_by_title("seed") == before, "failed import changed seed index");
+            continue;
+        }
+        const auto after = library.get_all_tracks();
+        require(after.size() == 3 && after[0] == before[0], "successful import lost a row or snapshot");
+        require(after[0]->duration_seconds() == 100 && after[1]->title() == "one"
+                && after[1]->duration_seconds() == 101 && after[2]->title() == "two"
+                && after[2]->duration_seconds() == 102, "import order or duplicate policy changed");
+        require_same_tracks(library.search("maker"), Tracks{after[1], after[2]});
+        if (!injected) {
+            std::cout << (json ? "JSON" : "CSV") << " import: swept " << site << " allocation sites\n";
+            return;
+        }
+    }
+    throw std::runtime_error("allocation sweep did not reach a successful import");
+}
+
 }
 
 int main() {
@@ -206,6 +259,8 @@ int main() {
     return 77;
 #else
     try {
+        exercise_import(false);
+        exercise_import(true);
         exercise(Mutation::Add, "add_track");
         exercise(Mutation::AddShared, "add_track(shared)");
         exercise(Mutation::Add, "add_track(empty)", true);
