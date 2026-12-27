@@ -336,62 +336,25 @@ bool FileIO::export_playlist(const std::filesystem::path& path,
 }
 
 bool FileIO::validate_csv_format(const std::filesystem::path& path) {
-    std::ifstream file(path);
-    
-    if (!file.is_open()) {
-        return false;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return false;
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) return false;
+
+    // This is a format probe, not validation of the entire file. Read only
+    // the first logical record, under the same bounds and quoting rules as
+    // import_csv (including BOMs and quoted CRLFs).
+    const ImportOptions options;
+    size_t line = 1, bytes = skip_utf8_bom(file);
+    try {
+        const auto record = csv_record(file, options, line, bytes);
+        if (!record) return false;
+        if (csv_header(detail::csv_fields(*record))) return true;
+        const auto track = Track::from_csv_line(*record);
+        return track && validate_track_data(*track);
+    } catch (const std::runtime_error&) {
+        return false;  // A malformed or over-limit record is not a match.
     }
-    skip_utf8_bom(file);
-    
-    std::string line;
-    if (!std::getline(file, line)) {
-        return false;
-    }
-    
-    auto fields = split_csv_line(line);
-    
-    // Check if it's a valid header or data line
-    if (fields.size() < 3) {
-        return false;
-    }
-    
-    // Try to parse as data line
-    auto track = Track::from_csv_line(line);
-    if (track) {
-        return true;
-    }
-    
-    // Check if it's a header line
-    // Common header variations
-    std::vector<std::string> valid_headers = {
-        "title", "artist", "duration",
-        "Title", "Artist", "Duration",
-        "TITLE", "ARTIST", "DURATION"
-    };
-    
-    for (size_t i = 0; i < std::min(fields.size(), size_t(3)); ++i) {
-        std::string lower_field = fields[i];
-        std::transform(lower_field.begin(), lower_field.end(), lower_field.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        
-        bool found = false;
-        for (const auto& header : valid_headers) {
-            std::string lower_header = header;
-            std::transform(lower_header.begin(), lower_header.end(), lower_header.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            
-            if (lower_field.find(lower_header) != std::string::npos) {
-                found = true;
-                break;
-            }
-        }
-        
-        if (!found && i < 3) {
-            return false;
-        }
-    }
-    
-    return true;
 }
 
 bool FileIO::validate_json_format(const std::filesystem::path& path) {
@@ -450,10 +413,6 @@ std::optional<std::string> FileIO::detect_file_format(const std::filesystem::pat
     }
     
     return std::nullopt;
-}
-
-std::vector<std::string> FileIO::split_csv_line(const std::string& line) {
-    return detail::csv_fields(line);
 }
 
 std::string FileIO::escape_csv_field(const std::string& field) {

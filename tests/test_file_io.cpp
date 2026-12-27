@@ -294,3 +294,27 @@ TEST_CASE("Exports report buffered write failures", "[file_io][export][regressio
     }
 }
 #endif
+
+TEST_CASE("CSV detection examines a bounded first logical record like the importer", "[regression][csv][detection]") {
+    TempFile fixture("csv-detection-regression.tmp");
+    const auto prefix = GENERATE(std::string(), std::string("\xEF\xBB\xBF"));
+    const auto input = GENERATE(std::string("\"Line\r\nTwo\",Maker,100\r\n"),
+                                std::string("\"Line\nTwo\",\"A\"\"B\",100"),
+                                std::string("TiTlE,aRTist,Duration\r\n"),
+                                std::string("first,Maker,100\nnot a valid second row\n"));
+    std::ofstream(fixture.path(), std::ios::binary) << prefix + input;
+    REQUIRE(FileIO::validate_csv_format(fixture.path()));
+    REQUIRE(FileIO::detect_file_format(fixture.path()) == "csv");
+}
+
+TEST_CASE("CSV detection rejects misleading headers and oversized first logical records", "[regression][csv][detection]") {
+    TempFile fixture("csv-detection-regression.tmp");
+    const auto input = GENERATE(std::string("title,title,title\r\n"), std::string("artist,title,duration\n"),
+                                std::string("subtitle,artistish,durationish\n"), std::string("\"unclosed\n"),
+                                std::string("typed,fixture,0\n"),
+                                std::string("\"") + std::string(1024 * 1024 + 1, 'x') + "\",a,100\n",
+                                std::string("\"") + std::string(10001, '\n') + "row\",a,100\n");
+    std::ofstream(fixture.path(), std::ios::binary) << input;
+    REQUIRE_FALSE(FileIO::validate_csv_format(fixture.path()));
+    REQUIRE_FALSE(FileIO::detect_file_format(fixture.path()));
+}
